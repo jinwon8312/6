@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Bouncing Arena Web App v2</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1a1a1a;
+            color: #fff;
+            font-family: 'Malgun Gothic', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* 로비 화면 */
+        #lobby {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+            background: #2a2a2a;
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+        select, button {
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+        }
+        select { background: #444; color: white; }
+        #start-btn { background: #28a745; color: white; font-weight: bold; font-size: 20px; }
+
+        /* 게임 화면 컨테이너 */
+        #game-container {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            max-width: 500px;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+
+        /* 외부 UI (체력바 및 스킬) */
+        .player-ui {
+            width: 100%;
+            background: #2d2d2d;
+            padding: 10px;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            box-sizing: border-box;
+        }
+        .ui-header { display: flex; justify-content: space-between; font-weight: bold; margin-bottom: 5px; }
+        .hp-bar-bg { width: 100%; height: 24px; background: #555; border-radius: 12px; overflow: hidden; position: relative; }
+        .hp-bar-fill { height: 100%; width: 100%; transition: width 0.1s ease; }
+        .hp-text { position: absolute; width: 100%; text-align: center; font-size: 14px; line-height: 24px; color: white; font-weight: bold; }
+        
+        .skill-container { margin-top: 8px; display: flex; align-items: center; gap: 10px; }
+        .skill-btn { flex: 1; padding: 10px; font-weight: bold; border-radius: 5px; border: none; background: #444; color: #aaa; }
+        .skill-btn.ready { background: #e0a800; color: #000; cursor: pointer; animation: pulse 1s infinite; }
+        .cooldown-bar-bg { flex: 2; height: 12px; background: #444; border-radius: 6px; overflow: hidden; }
+        .cooldown-bar-fill { height: 100%; width: 0%; background: #ffc107; }
+
+        /* 1000x1000 상자 */
+        #canvas-wrapper {
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            border: 5px solid #fff;
+            box-sizing: border-box;
+            background: #050505;
+            position: relative;
+        }
+        canvas { width: 100%; height: 100%; display: block; }
+
+        #overlay {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 48px;
+            font-weight: bold;
+            text-align: center;
+            text-shadow: 2px 2px 10px rgba(0,0,0,0.9);
+            pointer-events: none;
+            color: #ffc107;
+            width: 90%;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.03); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="lobby">
+        <h2>캐릭터를 선택하세요</h2>
+        <div>
+            <label>P1: </label>
+            <select id="p1-select">
+                <option value="white">흰색 (분열)</option>
+                <option value="black" selected>검정 (레이저)</option>
+                <option value="yellow">노랑 (다먹어주자)</option>
+            </select>
+        </div>
+        <div>
+            <label>P2: </label>
+            <select id="p2-select">
+                <option value="white">흰색 (분열)</option>
+                <option value="black">검정 (레이저)</option>
+                <option value="yellow" selected>노랑 (다먹어주자)</option>
+            </select>
+        </div>
+        <button id="start-btn">게임 시작</button>
+    </div>
+
+    <div id="game-container">
+        <!-- P1 UI -->
+        <div class="player-ui" id="p1-ui">
+            <div class="ui-header"><span class="p-name">P1</span></div>
+            <div class="hp-bar-bg">
+                <div class="hp-bar-fill" style="background: #dc3545;"></div>
+                <div class="hp-text">0 / 0</div>
+            </div>
+            <div class="skill-container">
+                <button class="skill-btn" id="p1-skill-btn" disabled>쿨타임 대기</button>
+                <div class="cooldown-bar-bg"><div class="cooldown-bar-fill"></div></div>
+            </div>
+        </div>
+
+        <!-- 게임 상자 -->
+        <div id="canvas-wrapper">
+            <canvas id="gameCanvas" width="1000" height="1000"></canvas>
+            <div id="overlay"></div>
+        </div>
+
+        <!-- P2 UI -->
+        <div class="player-ui" id="p2-ui" style="margin-top: 10px; margin-bottom: 0;">
+            <div class="ui-header"><span class="p-name">P2</span></div>
+            <div class="hp-bar-bg">
+                <div class="hp-bar-fill" style="background: #007bff;"></div>
+                <div class="hp-text">0 / 0</div>
+            </div>
+            <div class="skill-container">
+                <button class="skill-btn" id="p2-skill-btn" disabled>쿨타임 대기</button>
+                <div class="cooldown-bar-bg"><div class="cooldown-bar-fill"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let gameState = 'LOBBY'; 
+        let countdownTime = 5;
+        let lastTime = 0;
+        let returnTimer = 0;
+
+        let players = [];
+        let summons = [];
+        let particles = [];
+        let laserSegments = []; // 검정색 레이저 반사선 저장용
+
+        const CHAR_DATA = {
+            white: { name: "흰색(분열)", maxHp: 100, speed: 200, color: "#ffffff", skillName: "분열", cd: 5, radius: 25 },
+            black: { name: "검정(레이저)", maxHp: 150, speed: 300, color: "#111111", skillName: "레이저", cd: 10, radius: 25 },
+            yellow: { name: "노랑(다먹어주자)", maxHp: 300, speed: 200, color: "#ffc107", skillName: "다먹어주자", cd: 15, radius: 30 }
+        };
+
+        class Player {
+            constructor(id, type, x, y) {
+                this.id = id;
+                this.type = type;
+                const data = CHAR_DATA[type];
+                this.name = data.name;
+                this.maxHp = data.maxHp;
+                this.hp = data.maxHp;
+                this.baseSpeed = data.speed;
+                this.speed = data.speed;
+                this.color = data.color;
+                this.skillName = data.skillName;
+                this.maxCd = data.cd;
+                this.baseRadius = data.radius;
+                this.radius = data.radius;
+
+                this.x = x;
+                this.y = y;
+                this.vx = 0;
+                this.vy = 0;
+
+                this.skillState = 'READY'; 
+                this.cdTimer = 0; 
+                this.durationTimer = 0;
+
+                // 레이저 주기용 타이머
+                this.laserDamageTimer = 0;
+
+                // 노랑 상태이상 변수
+                this.yellowState = 'NORMAL'; // NORMAL, WAITING, EATING, DEBUFF
+                this.yellowTimer = 0;
+                this.eatenEnemy = null;
+            }
+
+            initVelocity() {
+                let angle = Math.random() * Math.PI * 2;
+                this.vx = Math.cos(angle) * this.speed;
+                this.vy = Math.sin(angle) * this.speed;
+            }
+
+            update(dt, enemy) {
+                if (gameState === 'COUNTDOWN') return;
+
+                // 1. 노랑에게 먹힌 대상은 이동 연산 제외 (노랑 중심부에 고정)
+                if (this.yellowState === 'EATING' && this.eatenEnemy) {
+                    this.eatenEnemy.x = this.x;
+                    this.eatenEnemy.y = this.y;
+                }
+
+                // 2. 물리 이동 처리
+                if (!(enemy && enemy.yellowState === 'EATING' && enemy.eatenEnemy === this)) {
+                    this.x += this.vx * dt;
+                    this.y += this.vy * dt;
+                    this.handleWallCollision();
+                }
+
+                // 3. 타이머 및 상태 머신 처리
+                if (this.skillState === 'ACTIVE') {
+                    this.durationTimer -= dt;
+                    this.handleActiveSkill(dt, enemy);
+                    if (this.durationTimer <= 0) {
+                        this.endSkill();
+                    }
+                } else if (this.skillState === 'COOLDOWN') {
+                    // 스킬 버튼을 안 누르면(READY가 아니면) 쿨타임이 도는 기본 구조
+                    this.cdTimer -= dt;
+                    if (this.cdTimer <= 0) {
+                        this.skillState = 'READY';
+                        this.cdTimer = 0;
+                    }
+                }
+
+                // 4. 노랑이한테 삼켜졌다가 사출된 상태이상(DEBUFF) 처리
+                if (this.yellowState === 'DEBUFF') {
+                    this.yellowTimer -= dt;
+                    if (this.yellowTimer <= 0) {
+                        this.yellowState = 'NORMAL';
+                        this.speed = this.baseSpeed;
+                        this.updateVelocityAmount();
+                    }
+                }
+            }
+
+            handleWallCollision() {
+                let hitWall = false;
+                if (this.x - this.radius < 0) { this.x = this.radius; this.vx *= -1; hitWall = true; }
+                if (this.x + this.radius > 1000) { this.x = 1000 - this.radius; this.vx *= -1; hitWall = true; }
+                if (this.y - this.radius < 0) { this.y = this.radius; this.vy *= -1; hitWall = true; }
+                if (this.y + this.radius > 1000) { this.y = 1000 - this.radius; this.vy *= -1; hitWall = true; }
+
+                // 상태이상(속도 4000)일 때 벽에 박으면 4 데미지
+                if (hitWall && this.yellowState === 'DEBUFF') {
+                    this.takeDamage(4);
+                }
+            }
+
+            updateVelocityAmount() {
+                let currentAngle = Math.atan2(this.vy, this.vx);
+                this.vx = Math.cos(currentAngle) * this.speed;
+                this.vy = Math.sin(currentAngle) * this.speed;
+            }
+
+            useSkill(enemy) {
+                if (this.skillState !== 'READY') return;
+                this.skillState = 'ACTIVE';
+                
+                if (this.type === 'white') {
+                    this.durationTimer = 0.1; // 즉시 사출 후 종료
+                    let angle = Math.atan2(enemy.y - this.y, enemy.x - this.x);
+                    summons.push(new Summon(this.x, this.y, angle, this));
+                } 
+                else if (this.type === 'black') {
+                    this.durationTimer = 5; // 5초간 레이저 지속
+                    this.laserDamageTimer = 0;
+                } 
+                else if (this.type === 'yellow') {
+                    this.durationTimer = 10; // 10초 대기시간
+                    this.yellowState = 'WAITING';
+                    this.speed = 1000; // 속도 1000으로 폭증
+                    this.updateVelocityAmount();
+                }
+            }
+
+            handleActiveSkill(dt, enemy) {
+                if (this.type === 'black') {
+                    this.laserDamageTimer += dt;
+                    
+                    // 매 프레임 레이저 굴절 궤적 계산 (사거리 9000, 5번 반사)
+                    let angle = Math.atan2(enemy.y - this.y, enemy.x - this.x);
+                    laserSegments = calculateLaserPath(this.x, this.y, Math.cos(angle), Math.sin(angle));
+
+                    if (this.laserDamageTimer >= 0.5) {
+                        this.laserDamageTimer = 0;
+                        let hitEnemy = false;
+
+                        // 레이저 세그먼트 중 적 본체와 닿았는지 판정
+                        for (let seg of laserSegments) {
+                            if (distToSegment(enemy, seg.p1, seg.p2) < enemy.radius) {
+                                hitEnemy = true;
+                                break;
+                            }
+                        }
+                        if (hitEnemy) enemy.takeDamage(4);
+
+                        // 회색 소환수도 레이저에 맞으면 대미지 10 유실 처리
+                        summons.forEach(s => {
+                            for (let seg of laserSegments) {
+                                if (distToSegment(s, seg.p1, seg.p2) < s.radius) {
+                                    s.takeDamage(10);
+                                    break;
+                                }
+                            }
+                        });
+                    }
+                }
+                
+                if (this.type === 'yellow' && this.yellowState === 'WAITING') {
+                    let dist = Math.hypot(enemy.x - this.x, enemy.y - this.y);
+                    if (dist < this.radius + enemy.radius) {
+                        // 조건 부합: 상대를 먹음
+                        this.yellowState = 'EATING';
+                        this.eatenEnemy = enemy;
+                        this.radius = this.baseRadius * 1.4; // 몸집이 조금 커짐
+                        this.durationTimer = 2; // 삼키는 시간 2초로 스킬 타이머 강제 리셋
+                    }
+                }
+            }
+
+            endSkill() {
+                if (this.type === 'black') {
+                    laserSegments = [];
+                }
+                if (this.type === 'yellow') {
+                    if (this.yellowState === 'EATING' && this.eatenEnemy) {
+                        let victim = this.eatenEnemy;
+                        victim.yellowState = 'DEBUFF';
+                        victim.yellowTimer = 2.5; // 2.5초 동안 상태이상
+                        victim.speed = 4000;      // 속도 4000으로 변경
+                        
+                        // 노랑이가 가던 방향 앞으로 사출 시키기
+                        let launchAngle = Math.atan2(this.vy, this.vx);
+                        victim.vx = Math.cos(launchAngle) * victim.speed;
+                        victim.vy = Math.sin(launchAngle) * victim.speed;
+
+                        this.eatenEnemy = null;
+                    }
+                    this.yellowState = 'NORMAL';
+                    this.radius = this.baseRadius;
+                    this.speed = this.baseSpeed;
+                    this.updateVelocityAmount();
+                }
+
+                // 지속시간 끝난 후에 쿨타임 진입
+                this.skillState = 'COOLDOWN';
+                this.cdTimer = this.maxCd;
+            }
+
+            takeDamage(amount) {
+                this.hp -= amount;
+                if (this.hp <= 0) {
+                    this.hp = 0;
+                    endGame(this.id === 1 ? players[1] : players[0]);
+                }
+            }
+
+            draw() {
+                if (this.hp <= 0) return;
+
+                // 캐릭터 본체 그리기
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                
+                // 외형 맞춤 테두리 선형 처리
+                if (this.type === 'white') {
+                    ctx.strokeStyle = '#0000ff'; // 파란색 테두리
+                    ctx.lineWidth = 4;
+                } else if (this.type === 'black') {
+                    ctx.strokeStyle = '#ffffff'; // 검정 식별용 흰 테두리
+                    ctx.lineWidth = 2;
+                } else {
+                    ctx.strokeStyle = '#000000';
+                    ctx.lineWidth = 2;
+                }
+                ctx.stroke();
+            }
+        }
+
+        // 회색 소환수 클래스
+        class Summon {
+            constructor(x, y, angle, owner) {
+                this.x = x;
+                this.y = y;
+                this.speed = 300;
+                this.vx = Math.cos(angle) * this.speed;
+                this.vy = Math.sin(angle) * this.speed;
+                this.radius = 12; // 작음
+                this.hp = 20;
+                this.owner = owner;
+                this.color = "#888888"; // 회색 구체
+            }
+
+            update(dt, enemy) {
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+
+                // 벽 충돌 반사
+                if (this.x - this.radius < 0) { this.x = this.radius; this.vx *= -1; }
+                if (this.x + this.radius > 1000) { this.x = 1000 - this.radius; this.vx *= -1; }
+                if (this.y - this.radius < 0) { this.y = this.radius; this.vy *= -1; }
+                if (this.y + this.radius > 1000) { this.y = 1000 - this.radius; this.vy *= -1; }
+
+                // 상대방 충돌
+                let dist = Math.hypot(enemy.x - this.x, enemy.y - this.y);
+                if (dist < this.radius + enemy.radius) {
+                    enemy.takeDamage(10);
+                    this.die(false);
+                    return false;
+                }
+                return true;
+            }
+
+            takeDamage(amount) {
+                this.hp -= amount;
+                if (this.hp <= 0) {
+                    this.die(true);
+                }
+            }
+
+            die(byLaser) {
+                this.hp = 0;
+                // 파괴 시(죽는다면) 흰색의 체력 10 회복
+                if (byLaser && this.owner && this.owner.hp > 0) {
+                    this.owner.hp = Math.min(this.owner.maxHp, this.owner.hp + 10);
+                }
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.strokeStyle = "#000";
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+        }
+
+        // 폭죽 파티클
+        class Particle {
+            constructor(x, y) {
+                this.x = x; this.y = y;
+                let angle = Math.random() * Math.PI * 2;
+                let speed = Math.random() * 400 + 150;
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed;
+                this.radius = Math.random() * 5 + 2;
+                this.alpha = 1;
+                this.color = `hsl(${Math.random() * 360}, 100%, 60%)`;
+            }
+            update(dt) {
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+                this.alpha -= dt * 0.4;
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // 굴절 레이저 경로 계산기 (사거리 9000, 최대 5번 반사 후 6번째 관통)
+        function calculateLaserPath(sx, sy, vx, vy) {
+            let path = [];
+            let cx = sx, cy = sy;
+            let bounces = 0;
+            let totalRange = 9000;
+            let remainingRange = totalRange;
+
+            while (remainingRange > 0 && bounces <= 5) {
+                let tX = vx > 0 ? (1000 - cx) / vx : (0 - cx) / vx;
+                let tY = vy > 0 ? (1000 - cy) / vy : (0 - cy) / vy;
+                
+                if(tX < 0) tX = Infinity;
+                if(tY < 0) tY = Infinity;
+                
+                let t = Math.min(tX, tY);
+
+                if (t >= remainingRange) {
+                    let nx = cx + vx * remainingRange;
+                    let ny = cy + vy * remainingRange;
+                    path.push({ p1: {x: cx, y: cy}, p2: {x: nx, y: ny} });
+                    remainingRange = 0;
+                    break;
+                }
+
+                let nx = cx + vx * t;
+                let ny = cy + vy * t;
+                path.push({ p1: {x: cx, y: cy}, p2: {x: nx, y: ny} });
+                remainingRange -= t;
+
+                cx = nx;
+                cy = ny;
+
+                if (tX < tY) {
+                    vx *= -1; // 좌우벽 충돌 반사
+                } else {
+                    vy *= -1; // 상하벽 충돌 반사
+                }
+                bounces++;
+            }
+
+            // 6번째 각은 굴절 없이 벽 뚫고 남은 사거리 직선 전진
+            if (remainingRange > 0) {
+                let nx = cx + vx * remainingRange;
+                let ny = cy + vy * remainingRange;
+                path.push({ p1: {x: cx, y: cy}, p2: {x: nx, y: ny} });
+            }
+
+            return path;
+        }
+
+        // 선분과 원 사이의 최단거리 판정 함수
+        function distToSegment(p, v, w) {
+            let l2 = Math.hypot(w.x - v.x, w.y - v.y) ** 2;
+            if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
+            let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+            t = Math.max(0, Math.min(1, t));
+            return Math.hypot(p.x - (v.x + t * (w.x - v.x)), p.y - (v.y + t * (w.y - v.y)));
+        }
+
+        // 캐릭터 교차 물리 처리
+        function handleCharacterCollision() {
+            if (players.length < 2) return;
+            let p1 = players[0];
+            let p2 = players[1];
+            
+            if (p1.yellowState === 'EATING' || p2.yellowState === 'EATING') return;
+
+            let dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+            if (dist < p1.radius + p2.radius) {
+                // 벡터 반전 튕김 구조
+                let tempVx = p1.vx; let tempVy = p1.vy;
+                p1.vx = p2.vx; p1.vy = p2.vy;
+                p2.vx = tempVx; p2.vy = tempVy;
+
+                let overlap = (p1.radius + p2.radius) - dist;
+                let angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+                p1.x -= Math.cos(angle) * (overlap / 2);
+                p1.y -= Math.sin(angle) * (overlap / 2);
+                p2.x += Math.cos(angle) * (overlap / 2);
+                p2.y += Math.sin(angle) * (overlap / 2);
+
+                // 상태이상 질주 중에 노랑이 본체랑 박아도 4 데미지 유실 발생
+                if (p1.yellowState === 'DEBUFF' && p2.type === 'yellow') p1.takeDamage(4);
+                if (p2.yellowState === 'DEBUFF' && p1.type === 'yellow') p2.takeDamage(4);
+            }
+        }
+
+        // 게임 스타트 트랙 제어
+        document.getElementById('start-btn').addEventListener('click', () => {
+            const p1Type = document.getElementById('p1-select').value;
+            const p2Type = document.getElementById('p2-select').value;
+
+            // 정중앙 배치 후 일정한 간격 유지 (400, 500 / 600, 500)
+            players = [
+                new Player(1, p1Type, 400, 500),
+                new Player(2, p2Type, 600, 500)
+            ];
+            summons = [];
+            particles = [];
+            laserSegments = [];
+
+            document.getElementById('lobby').style.display = 'none';
+            document.getElementById('game-container').style.display = 'flex';
+            
+            document.querySelector('#p1-ui .p-name').textContent = CHAR_DATA[p1Type].name + " (P1)";
+            document.querySelector('#p2-ui .p-name').textContent = CHAR_DATA[p2Type].name + " (P2)";
+
+            startCountdown();
+        });
+
+        function startCountdown() {
+            gameState = 'COUNTDOWN';
+            countdownTime = 5;
+            const overlay = document.getElementById('overlay');
+            overlay.textContent = countdownTime;
+
+            let interval = setInterval(() => {
+                countdownTime--;
+                if (countdownTime <= 0) {
+                    clearInterval(interval);
+                    overlay.textContent = "";
+                    gameState = 'PLAYING';
+                    players.forEach(p => p.initVelocity());
+                } else {
+                    overlay.textContent = countdownTime;
+                }
+            }, 1000);
+        }
+
+        function updateUI() {
+            players.forEach((p, idx) => {
+                const uiPrefix = `p${idx+1}`;
+                const hpFill = document.querySelector(`#${uiPrefix}-ui .hp-bar-fill`);
+                const hpText = document.querySelector(`#${uiPrefix}-ui .hp-text`);
+                const skillBtn = document.getElementById(`${uiPrefix}-skill-btn`);
+                const cdFill = document.querySelector(`#${uiPrefix}-ui .cooldown-bar-fill`);
+
+                hpFill.style.width = `${(p.hp / p.maxHp) * 100}%`;
+                hpText.textContent = `${Math.ceil(p.hp)} / ${p.maxHp}`;
+
+                if (p.skillState === 'READY') {
+                    skillBtn.textContent = "스킬사용";
+                    skillBtn.className = "skill-btn ready";
+                    skillBtn.disabled = false;
+                    cdFill.style.width = "100%";
+                } else if (p.skillState === 'ACTIVE') {
+                    skillBtn.textContent = "지속시간중";
+                    skillBtn.className = "skill-btn";
+                    skillBtn.disabled = true;
+                    cdFill.style.width = "0%";
+                } else if (p.skillState === 'COOLDOWN') {
+                    skillBtn.textContent = "쿨타임 대기";
+                    skillBtn.className = "skill-btn";
+                    skillBtn.disabled = true;
+                    cdFill.style.width = `${((p.maxCd - p.cdTimer) / p.maxCd) * 100}%`;
+                }
+            });
+        }
+
+        document.getElementById('p1-skill-btn').addEventListener('click', () => { if(gameState==='PLAYING') players[0].useSkill(players[1]); });
+        document.getElementById('p2-skill-btn').addEventListener('click', () => { if(gameState==='PLAYING') players[1].useSkill(players[0]); });
+
+        function endGame(winner) {
+            gameState = 'GAMEOVER';
+            document.getElementById('overlay').innerHTML = `<span style="color:#fff; font-size:40px; font-weight:bold;">${winner.name} win!</span>`;
+            returnTimer = 6;
+        }
+
+        function gameLoop(timestamp) {
+            if (!lastTime) lastTime = timestamp;
+            let dt = (timestamp - lastTime) / 1000;
+            if (dt > 0.1) dt = 0.1;
+            lastTime = timestamp;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (gameState === 'PLAYING' || gameState === 'COUNTDOWN' || gameState === 'GAMEOVER') {
+                let p1 = players[0];
+                let p2 = players[1];
+
+                if (gameState === 'PLAYING') {
+                    p1.update(dt, p2);
+                    p2.update(dt, p1);
+                    handleCharacterCollision();
+
+                    summons = summons.filter(s => {
+                        let targetEnemy = s.owner.id === 1 ? p2 : p1;
+                        return s.update(dt, targetEnemy) && s.hp > 0;
+                    });
+                }
+
+                if (gameState === 'GAMEOVER') {
+                    returnTimer -= dt;
+                    if (particles.length < 60 && Math.random() < 0.4) {
+                        particles.push(new Particle(Math.random() * 800 + 100, Math.random() * 400 + 100));
+                    }
+                    particles.forEach(p => p.update(dt));
+                    particles = particles.filter(p => p.alpha > 0);
+
+                    if (returnTimer <= 0) {
+                        gameState = 'LOBBY';
+                        document.getElementById('game-container').style.display = 'none';
+                        document.getElementById('lobby').style.display = 'flex';
+                    }
+                }
+
+                // 배경 격자선
+                ctx.strokeStyle = "#151515"; ctx.lineWidth = 2;
+                for(let i=100; i<1000; i+=100) {
+                    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 1000); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(1000, i); ctx.stroke();
+                }
+
+                // 레이저 빔 그리기
+                if (laserSegments.length > 0) {
+                    ctx.save();
+                    ctx.strokeStyle = "rgba(255, 0, 0, 0.85)";
+                    ctx.lineWidth = 10;
+                    ctx.shadowBlur = 15;
+                    ctx.shadowColor = "red";
+                    ctx.lineJoin = "round";
+                    ctx.beginPath();
+                    ctx.moveTo(laserSegments[0].p1.x, laserSegments[0].p1.y);
+                    laserSegments.forEach(seg => ctx.lineTo(seg.p2.x, seg.p2.y));
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
+                // 렌더링 순서
+                summons.forEach(s => s.draw());
+                players.forEach(p => p.draw());
+                particles.forEach(p => p.draw());
+
+                updateUI();
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
